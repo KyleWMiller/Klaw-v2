@@ -7,6 +7,9 @@ const envSchema = z.object({
   ORACLE_USER: z.string().default("klaw"),
   ORACLE_PASSWORD: z.string(),
   ORACLE_CONNECTION_STRING: z.string().default("localhost:1521/FREEPDB1"),
+
+  BUDGET_WINDOW_HOURS: z.coerce.number().default(5),
+  BUDGET_TOKEN_LIMIT: z.coerce.number().default(2_000_000),
 });
 
 const parsed = envSchema.safeParse(process.env);

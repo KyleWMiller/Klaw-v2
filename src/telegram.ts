@@ -1,6 +1,8 @@
 import { Bot } from "grammy";
 import { config } from "./config.ts";
 import { send, clearSession } from "./agent.ts";
+import { selectModel } from "./router.ts";
+import { logTokenUsage } from "./db/tokens.ts";
 
 export const bot = new Bot(config.TELEGRAM_BOT_TOKEN);
 
@@ -51,9 +53,22 @@ bot.on("message:text", async (ctx) => {
   try {
     await bot.api.sendChatAction(chatId, "typing");
 
+    const { model, tier, budgetPct } = await selectModel(text);
+    console.log(`Routing: tier=${tier} model=${model} budget=${budgetPct.toFixed(1)}%`);
+
     const response = await send(text, {
+      model,
       mcpConfig: "klaw-mcp.json",
     });
+
+    // Log token usage to Oracle
+    logTokenUsage({
+      model: tier,
+      inputTokens: response.usage.input_tokens,
+      outputTokens: response.usage.output_tokens,
+      sessionId: response.session_id,
+      source: "chat",
+    }).catch((err) => console.error("Token logging failed:", err.message));
 
     await sendChunked(chatId, response.result);
   } catch (err: any) {
