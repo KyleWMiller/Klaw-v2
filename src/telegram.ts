@@ -1,0 +1,77 @@
+import { Bot } from "grammy";
+import { config } from "./config.ts";
+import { send, clearSession } from "./agent.ts";
+
+export const bot = new Bot(config.TELEGRAM_BOT_TOKEN);
+
+const MAX_MESSAGE_LENGTH = 4000;
+
+async function sendChunked(chatId: number, text: string): Promise<void> {
+  if (text.length <= MAX_MESSAGE_LENGTH) {
+    await bot.api.sendMessage(chatId, text);
+    return;
+  }
+
+  // Split on newlines when possible, otherwise hard-cut
+  let remaining = text;
+  while (remaining.length > 0) {
+    let chunk: string;
+    if (remaining.length <= MAX_MESSAGE_LENGTH) {
+      chunk = remaining;
+      remaining = "";
+    } else {
+      const cutAt = remaining.lastIndexOf("\n", MAX_MESSAGE_LENGTH);
+      const splitAt = cutAt > MAX_MESSAGE_LENGTH * 0.3 ? cutAt : MAX_MESSAGE_LENGTH;
+      chunk = remaining.slice(0, splitAt);
+      remaining = remaining.slice(splitAt).trimStart();
+    }
+    await bot.api.sendMessage(chatId, chunk);
+  }
+}
+
+// Single-user auth middleware
+bot.use(async (ctx, next) => {
+  if (ctx.from?.id !== config.TELEGRAM_ALLOWED_USER_ID) return;
+  await next();
+});
+
+bot.command("start", async (ctx) => {
+  await ctx.reply("Klaw v2 online.");
+});
+
+bot.command("new", async (ctx) => {
+  clearSession();
+  await ctx.reply("Session cleared.");
+});
+
+bot.on("message:text", async (ctx) => {
+  const chatId = ctx.chat.id;
+  const text = ctx.message.text;
+
+  try {
+    await bot.api.sendChatAction(chatId, "typing");
+
+    const response = await send(text, {
+      mcpConfig: "klaw-mcp.json",
+    });
+
+    await sendChunked(chatId, response.result);
+  } catch (err: any) {
+    console.error("Agent error:", err);
+    await ctx.reply(`Error: ${err.message}`);
+  }
+});
+
+export async function startBot(): Promise<void> {
+  bot.catch((err) => {
+    console.error("Bot error:", err.message);
+  });
+
+  bot.start({
+    onStart: () => console.log("Telegram bot started"),
+  });
+}
+
+export async function stopBot(): Promise<void> {
+  await bot.stop();
+}

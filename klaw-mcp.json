@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "klaw": {
+      "command": "bun",
+      "args": ["run", "src/mcp/server.ts"],
+      "env": {
+        "KLAW_CALLBACK_URL": "http://localhost:3033"
+      }
+    }
+  }
+}
