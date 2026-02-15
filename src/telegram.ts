@@ -77,6 +77,11 @@ bot.on("message:text", async (ctx) => {
         "mcp__klaw__list_goals",
         "mcp__klaw__complete_goal",
         "mcp__klaw__send_message",
+        "mcp__klaw__schedule_task",
+        "mcp__klaw__list_tasks",
+        "mcp__klaw__pause_task",
+        "mcp__klaw__resume_task",
+        "mcp__klaw__cancel_task",
       ],
     });
 

@@ -34,6 +34,8 @@ export interface SendOptions {
   allowedTools?: string[];
   mcpConfig?: string;
   resume?: boolean;
+  /** Set to false to prevent updating the shared chat session ID (used by scheduler). */
+  updateSession?: boolean;
 }
 
 export async function send(
@@ -90,8 +92,10 @@ export async function send(
     throw new Error(`Claude error: ${response.result}`);
   }
 
-  // Update session for next message
-  currentSessionId = response.session_id;
+  // Update session for next message (skip for task executions)
+  if (opts.updateSession !== false) {
+    currentSessionId = response.session_id;
+  }
 
   return response;
 }

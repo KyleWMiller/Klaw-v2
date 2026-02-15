@@ -1,5 +1,6 @@
 import { testConnection, closePool } from "./db/connection.ts";
 import { startBot, stopBot } from "./telegram.ts";
+import { startScheduler, stopScheduler } from "./scheduler.ts";
 import { writeFileSync, statSync, openSync, readSync, closeSync } from "fs";
 
 const MCP_LOG = "/tmp/klaw-mcp.log";
@@ -41,11 +42,15 @@ async function main() {
 
   // Start Telegram bot
   await startBot();
+
+  // Start task scheduler
+  startScheduler();
 }
 
 // Graceful shutdown
 process.on("SIGINT", async () => {
   console.log("\nShutting down...");
+  stopScheduler();
   stopLogTail?.();
   await stopBot();
   await closePool();
@@ -53,6 +58,7 @@ process.on("SIGINT", async () => {
 });
 
 process.on("SIGTERM", async () => {
+  stopScheduler();
   stopLogTail?.();
   await stopBot();
   await closePool();

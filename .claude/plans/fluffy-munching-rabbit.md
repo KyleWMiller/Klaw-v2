@@ -265,11 +265,12 @@ Model ID passed directly via `--model claude-{tier}-*`.
 - Intent tag parsing ([REMEMBER:] → semantic, [GOAL:] → semantic+deadline, [DONE:] → complete)
 - Token-budgeted context enrichment (preloadTokenBudget)
 
-### Phase 5: Scheduler + Tasks
-- Task CRUD
-- Scheduler loop (60s eval)
-- MCP tools: schedule_task, list/pause/resume/cancel
-- Task run logging
+### Phase 5: Scheduler + Tasks ✅
+- Task CRUD (src/db/tasks.ts — create, get, list, getTasksDue, updateStatus, updateLastRun, logTaskRun)
+- Scheduler loop (src/scheduler.ts — 60s eval, cron/interval/once support via cron-parser v5)
+- MCP tools: schedule_task, list_tasks, pause_task, resume_task, cancel_task
+- Task run logging (task_run_logs table — success/error status, result, tokens_used)
+- agent.ts: updateSession option to prevent task runs from corrupting chat session
 
 ### Phase 6: Voice + Proactive
 - whisper.cpp integration (spawn binary, ffmpeg OGG→WAV conversion)

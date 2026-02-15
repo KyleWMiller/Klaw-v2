@@ -10,6 +10,15 @@ import {
   completeGoal,
   type MemoryType,
 } from "../db/memory.ts";
+import {
+  createTask,
+  getTask,
+  listTasks,
+  updateTaskStatus,
+  updateTaskLastRun,
+  type TaskType,
+} from "../db/tasks.ts";
+import { computeNextRun } from "../scheduler.ts";
 
 const MCP_LOG = process.env.KLAW_MCP_LOG ?? "/tmp/klaw-mcp.log";
 
@@ -223,6 +232,204 @@ server.registerTool(
       log(`complete_goal: id=${id}`);
       await completeGoal(id);
       return { content: [{ type: "text" as const, text: `Goal ${id} completed.` }] };
+    } catch (e: any) {
+      return {
+        content: [{ type: "text" as const, text: `Error: ${e.message}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+// --- Tasks ---
+
+server.registerTool(
+  "schedule_task",
+  {
+    description:
+      "Schedule a task for Claude to execute later. Types: cron (cron expression, e.g. '0 9 * * *' for 9am daily), interval (seconds between runs, e.g. '3600' for hourly), once (ISO timestamp, e.g. '2026-02-15T14:00:00').",
+    inputSchema: {
+      name: z.string().describe("Short name for the task"),
+      type: z
+        .enum(["cron", "interval", "once"])
+        .describe("Schedule type"),
+      schedule: z
+        .string()
+        .describe(
+          "Schedule value: cron expression, interval in seconds, or ISO timestamp"
+        ),
+      prompt: z
+        .string()
+        .describe("The prompt to send to Claude when the task fires"),
+    },
+  },
+  async ({ name, type, schedule, prompt }) => {
+    try {
+      log(`schedule_task: name="${name}" type=${type} schedule="${schedule}"`);
+
+      const nextRun = computeNextRun(type, schedule);
+      if (!nextRun) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error: invalid schedule "${schedule}" for type "${type}"`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const id = await createTask(
+        name,
+        type as TaskType,
+        schedule,
+        prompt,
+        nextRun
+      );
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Task scheduled: ${id}\nName: ${name}\nType: ${type}\nNext run: ${nextRun.toISOString()}`,
+          },
+        ],
+      };
+    } catch (e: any) {
+      return {
+        content: [{ type: "text" as const, text: `Error: ${e.message}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+server.registerTool(
+  "list_tasks",
+  {
+    description:
+      "List scheduled tasks. Optionally filter by status (active, paused, cancelled, completed).",
+    inputSchema: {
+      status: z
+        .enum(["active", "paused", "cancelled", "completed"])
+        .optional()
+        .describe("Filter by task status"),
+    },
+  },
+  async ({ status }) => {
+    try {
+      log(`list_tasks: status=${status ?? "all"}`);
+      const tasks = await listTasks(status as any);
+
+      if (tasks.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: "No tasks found." }],
+        };
+      }
+
+      const text = tasks
+        .map(
+          (t) =>
+            `${t.id}: ${t.name} [${t.type}] status=${t.status} next_run=${t.nextRun ?? "none"} last_run=${t.lastRun ?? "never"}`
+        )
+        .join("\n");
+
+      return { content: [{ type: "text" as const, text }] };
+    } catch (e: any) {
+      return {
+        content: [{ type: "text" as const, text: `Error: ${e.message}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+server.registerTool(
+  "pause_task",
+  {
+    description: "Pause an active task. It will stop running until resumed.",
+    inputSchema: {
+      id: z.string().describe("Task ID to pause"),
+    },
+  },
+  async ({ id }) => {
+    try {
+      log(`pause_task: id=${id}`);
+      await updateTaskStatus(id, "paused");
+      return {
+        content: [{ type: "text" as const, text: `Task ${id} paused.` }],
+      };
+    } catch (e: any) {
+      return {
+        content: [{ type: "text" as const, text: `Error: ${e.message}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+server.registerTool(
+  "resume_task",
+  {
+    description:
+      "Resume a paused task. Recomputes the next run time from the schedule.",
+    inputSchema: {
+      id: z.string().describe("Task ID to resume"),
+    },
+  },
+  async ({ id }) => {
+    try {
+      log(`resume_task: id=${id}`);
+
+      const task = await getTask(id);
+      if (!task) {
+        return {
+          content: [
+            { type: "text" as const, text: `Error: task ${id} not found` },
+          ],
+          isError: true,
+        };
+      }
+
+      const nextRun = computeNextRun(task.type, task.schedule);
+      if (nextRun) {
+        await updateTaskLastRun(id, task.lastRun ? new Date(task.lastRun) : new Date(), nextRun);
+      }
+
+      await updateTaskStatus(id, "active");
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Task ${id} resumed. Next run: ${nextRun?.toISOString() ?? "unknown"}`,
+          },
+        ],
+      };
+    } catch (e: any) {
+      return {
+        content: [{ type: "text" as const, text: `Error: ${e.message}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+server.registerTool(
+  "cancel_task",
+  {
+    description: "Cancel a task permanently. It will not run again.",
+    inputSchema: {
+      id: z.string().describe("Task ID to cancel"),
+    },
+  },
+  async ({ id }) => {
+    try {
+      log(`cancel_task: id=${id}`);
+      await updateTaskStatus(id, "cancelled");
+      return {
+        content: [{ type: "text" as const, text: `Task ${id} cancelled.` }],
+      };
     } catch (e: any) {
       return {
         content: [{ type: "text" as const, text: `Error: ${e.message}` }],
