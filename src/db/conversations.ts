@@ -7,6 +7,7 @@ export interface Message {
   content: string;
   sessionId?: string;
   model?: string;
+  metadata?: Record<string, any>;
 }
 
 /**
@@ -16,13 +17,14 @@ export async function storeMessage(msg: Message): Promise<void> {
   const conn = await getConnection();
   try {
     await conn.execute(
-      `INSERT INTO messages (role, content, session_id, model)
-       VALUES (:role, :content, :session_id, :model)`,
+      `INSERT INTO messages (role, content, session_id, model, metadata)
+       VALUES (:role, :content, :session_id, :model, :metadata)`,
       {
         role: msg.role,
         content: msg.content,
         session_id: msg.sessionId ?? null,
         model: msg.model ?? null,
+        metadata: msg.metadata ? JSON.stringify(msg.metadata) : null,
       },
       { autoCommit: true }
     );

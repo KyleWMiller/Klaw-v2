@@ -16,6 +16,7 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@grammyjs/files": "^1.2.0",
     "@modelcontextprotocol/sdk": "^1.26.0",
     "cron-parser": "^5.5.0",
     "grammy": "^1.40.0",

@@ -439,6 +439,84 @@ server.registerTool(
   }
 );
 
+// --- Files ---
+
+const TEMP_MEDIA_DIR = "/tmp/klaw-media/";
+
+server.registerTool(
+  "save_file",
+  {
+    description:
+      "Save a received file to the local filesystem. Only use when the user explicitly asks to save a file. The source must be a temp file from /tmp/klaw-media/.",
+    inputSchema: {
+      source_path: z
+        .string()
+        .describe("Path to the temp file (must start with /tmp/klaw-media/)"),
+      destination_path: z
+        .string()
+        .describe("Where to save the file (e.g. ~/projects/app/logo.png)"),
+    },
+  },
+  async ({ source_path, destination_path }) => {
+    try {
+      log(`save_file: ${source_path} -> ${destination_path}`);
+
+      // Validate source is from temp media dir
+      if (!source_path.startsWith(TEMP_MEDIA_DIR)) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error: source must be in ${TEMP_MEDIA_DIR}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      // Resolve ~ to home directory
+      const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
+      const resolved = destination_path.startsWith("~/")
+        ? destination_path.replace("~", home)
+        : destination_path;
+
+      // Create parent directories
+      const parentDir = resolved.substring(0, resolved.lastIndexOf("/"));
+      if (parentDir) {
+        const { mkdirSync } = await import("fs");
+        mkdirSync(parentDir, { recursive: true });
+      }
+
+      // Copy file
+      const sourceFile = Bun.file(source_path);
+      if (!(await sourceFile.exists())) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error: source file not found: ${source_path}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      await Bun.write(resolved, sourceFile);
+
+      return {
+        content: [
+          { type: "text" as const, text: `File saved to ${resolved}` },
+        ],
+      };
+    } catch (e: any) {
+      return {
+        content: [{ type: "text" as const, text: `Error: ${e.message}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
 // --- Start ---
 
 async function main() {

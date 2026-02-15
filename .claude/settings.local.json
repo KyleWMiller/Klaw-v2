@@ -3,5 +3,6 @@
     "allow": [
       "Bash(bun:*)"
     ]
-  }
+  },
+  "plansDirectory": ".claude/plans"
 }
