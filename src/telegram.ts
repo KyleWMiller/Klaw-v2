@@ -3,6 +3,8 @@ import { config } from "./config.ts";
 import { send, clearSession } from "./agent.ts";
 import { selectModel } from "./router.ts";
 import { logTokenUsage } from "./db/tokens.ts";
+import { storeMessage } from "./db/conversations.ts";
+import { buildMemoryContext, parseIntentTags, processIntentTags } from "./memory.ts";
 
 export const bot = new Bot(config.TELEGRAM_BOT_TOKEN);
 
@@ -56,12 +58,19 @@ bot.on("message:text", async (ctx) => {
     const { model, tier, budgetPct } = await selectModel(text);
     console.log(`Routing: tier=${tier} model=${model} budget=${budgetPct.toFixed(1)}%`);
 
+    // Build memory context (progressive disclosure)
+    const memoryContext = await buildMemoryContext(text);
+
     const response = await send(text, {
       model,
       mcpConfig: "klaw-mcp.json",
+      systemPrompt: memoryContext || undefined,
     });
 
-    // Log token usage to Oracle
+    // Parse intent tags and strip from response
+    const parsed = parseIntentTags(response.result);
+
+    // Fire-and-forget: log tokens, store messages, process intents
     logTokenUsage({
       model: tier,
       inputTokens: response.usage.input_tokens,
@@ -70,7 +79,16 @@ bot.on("message:text", async (ctx) => {
       source: "chat",
     }).catch((err) => console.error("Token logging failed:", err.message));
 
-    await sendChunked(chatId, response.result);
+    storeMessage({ role: "user", content: text, sessionId: response.session_id, model: tier })
+      .catch((err) => console.error("Message store failed:", err.message));
+    storeMessage({ role: "assistant", content: parsed.cleanText, sessionId: response.session_id, model: tier })
+      .catch((err) => console.error("Message store failed:", err.message));
+
+    if (parsed.remembers.length || parsed.goals.length || parsed.completions.length) {
+      processIntentTags(parsed).catch((err) => console.error("Intent processing failed:", err.message));
+    }
+
+    await sendChunked(chatId, parsed.cleanText);
   } catch (err: any) {
     console.error("Agent error:", err);
     await ctx.reply(`Error: ${err.message}`);
