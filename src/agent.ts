@@ -76,6 +76,10 @@ export async function send(
 
   const exitCode = await proc.exited;
 
+  if (stderr.trim()) {
+    console.log("[claude]", stderr.trim());
+  }
+
   if (exitCode !== 0) {
     throw new Error(`claude exited with code ${exitCode}: ${stderr || stdout}`);
   }

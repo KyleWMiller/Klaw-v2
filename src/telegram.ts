@@ -60,11 +60,24 @@ bot.on("message:text", async (ctx) => {
 
     // Build memory context (progressive disclosure)
     const memoryContext = await buildMemoryContext(text);
+    if (memoryContext) {
+      console.log("[memory] Context injected into system prompt:\n" + memoryContext);
+    } else {
+      console.log("[memory] No relevant memories found");
+    }
 
     const response = await send(text, {
       model,
       mcpConfig: "klaw-mcp.json",
       systemPrompt: memoryContext || undefined,
+      allowedTools: [
+        "mcp__klaw__store_memory",
+        "mcp__klaw__recall_memory",
+        "mcp__klaw__forget_memory",
+        "mcp__klaw__list_goals",
+        "mcp__klaw__complete_goal",
+        "mcp__klaw__send_message",
+      ],
     });
 
     // Parse intent tags and strip from response
@@ -85,6 +98,11 @@ bot.on("message:text", async (ctx) => {
       .catch((err) => console.error("Message store failed:", err.message));
 
     if (parsed.remembers.length || parsed.goals.length || parsed.completions.length) {
+      console.log("[intent] Tags found:", {
+        remembers: parsed.remembers,
+        goals: parsed.goals,
+        completions: parsed.completions,
+      });
       processIntentTags(parsed).catch((err) => console.error("Intent processing failed:", err.message));
     }
 

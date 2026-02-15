@@ -4,7 +4,8 @@
       "command": "bun",
       "args": ["run", "src/mcp/server.ts"],
       "env": {
-        "KLAW_CALLBACK_URL": "http://localhost:3033"
+        "KLAW_CALLBACK_URL": "http://localhost:3033",
+        "KLAW_MCP_LOG": "/tmp/klaw-mcp.log"
       }
     }
   }

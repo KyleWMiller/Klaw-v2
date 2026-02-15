@@ -1,6 +1,5 @@
 import oracledb from "oracledb";
 import { getConnection } from "./connection.ts";
-import { embed, toOracleVector } from "../embeddings.ts";
 import { config } from "../config.ts";
 
 export type MemoryType = "episodic" | "semantic" | "procedural" | "entity";
@@ -24,68 +23,25 @@ export interface MemorySummary {
 }
 
 /**
- * Store a memory with deduplication gate.
- * If an existing memory of the same type has cosine similarity > threshold,
- * update it instead of creating a duplicate.
+ * Store a memory.
+ * TODO: Add deduplication gate when embeddings are available.
  */
 export async function storeMemory(
   type: MemoryType,
   content: string,
   metadata: any = {}
 ): Promise<{ id: string; deduplicated: boolean }> {
-  const vec = await embed(content);
-  const vecStr = toOracleVector(vec);
   const conn = await getConnection();
 
   try {
-    // Check for near-duplicate
-    const dupResult = await conn.execute<Record<string, any>>(
-      `SELECT id, VECTOR_DISTANCE(embedding, TO_VECTOR(:vec), COSINE) AS distance
-       FROM memory
-       WHERE type = :type
-         AND superseded_by IS NULL
-         AND embedding IS NOT NULL
-       ORDER BY distance ASC
-       FETCH FIRST 1 ROWS ONLY`,
-      { vec: vecStr, type },
-      { outFormat: oracledb.OUT_FORMAT_OBJECT }
-    );
-
-    const dup = dupResult.rows?.[0];
-    const similarity = dup ? 1 - (dup.DISTANCE ?? 1) : 0;
-
-    if (dup && similarity > config.MEMORY_DEDUP_THRESHOLD) {
-      // Update existing memory instead of creating duplicate
-      const idHex = Buffer.from(dup.ID).toString("hex").toUpperCase();
-      await conn.execute(
-        `UPDATE memory
-         SET updated_at = SYSTIMESTAMP,
-             access_count = access_count + 1,
-             content = :content,
-             embedding = TO_VECTOR(:vec),
-             metadata = :metadata
-         WHERE id = :id`,
-        {
-          content,
-          vec: vecStr,
-          metadata: JSON.stringify(metadata),
-          id: dup.ID,
-        },
-        { autoCommit: true }
-      );
-      return { id: idHex, deduplicated: true };
-    }
-
-    // Insert new memory
     const insertResult = await conn.execute<any>(
-      `INSERT INTO memory (type, content, metadata, embedding)
-       VALUES (:type, :content, :metadata, TO_VECTOR(:vec))
+      `INSERT INTO memory (type, content, metadata)
+       VALUES (:typ, :content, :metadata)
        RETURNING id INTO :id`,
       {
-        type,
+        typ: type,
         content,
         metadata: JSON.stringify(metadata),
-        vec: vecStr,
         id: { dir: oracledb.BIND_OUT, type: oracledb.BUFFER },
       },
       { autoCommit: true }
@@ -99,7 +55,8 @@ export async function storeMemory(
 }
 
 /**
- * Hybrid search: vector similarity + Oracle Text keyword, merged with RRF.
+ * Search memories via Oracle Text keyword search.
+ * TODO: Add vector search + RRF hybrid when embeddings are available.
  */
 export async function recallMemory(
   query: string,
@@ -141,83 +98,49 @@ export async function recallMemory(
       return (result.rows ?? []).map(rowToRecord);
     }
 
-    // Vector search
-    const vec = await embed(query);
-    const vecStr = toOracleVector(vec);
-    const typeFilter = opts.type ? "AND type = :type" : "";
-    const typeBinds = opts.type ? { type: opts.type } : {};
-
-    const vectorResult = await conn.execute<Record<string, any>>(
-      `SELECT id, type, content, confidence, access_count, metadata,
-              TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
-              TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS updated_at,
-              VECTOR_DISTANCE(embedding, TO_VECTOR(:vec), COSINE) AS distance
-       FROM memory
-       WHERE superseded_by IS NULL
-         AND embedding IS NOT NULL
-         ${typeFilter}
-       ORDER BY distance ASC
-       FETCH FIRST :lim ROWS ONLY`,
-      { vec: vecStr, lim: limit * 2, ...typeBinds },
-      { outFormat: oracledb.OUT_FORMAT_OBJECT }
-    );
-
     // Keyword search via Oracle Text
-    // Escape special characters for CONTAINS query
+    const typeFilter = opts.type ? "AND type = :typ" : "";
+    const typeBinds = opts.type ? { typ: opts.type } : {};
     const safeQuery = query.replace(/[{}()[\]&|!~^"'\\%_]/g, " ").trim();
-    let keywordResult: { rows?: any[] } = { rows: [] };
+
     if (safeQuery.length > 0) {
       try {
-        keywordResult = await conn.execute<Record<string, any>>(
+        const result = await conn.execute<Record<string, any>>(
           `SELECT id, type, content, confidence, access_count, metadata,
                   TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
                   TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS updated_at,
                   SCORE(1) AS text_score
            FROM memory
-           WHERE CONTAINS(content, :query, 1) > 0
+           WHERE CONTAINS(content, :qry, 1) > 0
              AND superseded_by IS NULL
              ${typeFilter}
            ORDER BY text_score DESC
            FETCH FIRST :lim ROWS ONLY`,
-          { query: safeQuery, lim: limit * 2, ...typeBinds },
+          { qry: safeQuery, lim: limit, ...typeBinds },
           { outFormat: oracledb.OUT_FORMAT_OBJECT }
         );
+
+        return (result.rows ?? []).map(rowToRecord);
       } catch {
-        // Oracle Text search can fail on certain queries — fall back to vector only
+        // Oracle Text can fail on certain queries — fall back to recency
       }
     }
 
-    // Reciprocal Rank Fusion
-    const scores = new Map<string, { score: number; record: MemoryRecord }>();
+    // Fallback: return most recent memories
+    const result = await conn.execute<Record<string, any>>(
+      `SELECT id, type, content, confidence, access_count, metadata,
+              TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
+              TO_CHAR(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS updated_at
+       FROM memory
+       WHERE superseded_by IS NULL
+         ${typeFilter}
+       ORDER BY updated_at DESC
+       FETCH FIRST :lim ROWS ONLY`,
+      { lim: limit, ...typeBinds },
+      { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
 
-    (vectorResult.rows ?? []).forEach((row, rank) => {
-      const id = Buffer.from(row.ID).toString("hex").toUpperCase();
-      const rrf = 1 / (60 + rank);
-      const existing = scores.get(id);
-      if (existing) {
-        existing.score += rrf;
-      } else {
-        scores.set(id, { score: rrf, record: rowToRecord(row) });
-      }
-    });
-
-    (keywordResult.rows ?? []).forEach((row, rank) => {
-      const id = Buffer.from(row.ID).toString("hex").toUpperCase();
-      const rrf = 1 / (60 + rank);
-      const existing = scores.get(id);
-      if (existing) {
-        existing.score += rrf;
-      } else {
-        scores.set(id, { score: rrf, record: rowToRecord(row) });
-      }
-    });
-
-    // Sort by combined RRF score, take top N
-    const merged = [...scores.values()]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit);
-
-    return merged.map((m) => m.record);
+    return (result.rows ?? []).map(rowToRecord);
   } finally {
     await conn.close();
   }
@@ -237,7 +160,6 @@ export async function getMemorySummaries(
   let tokensUsed = 0;
 
   for (const mem of memories) {
-    // Rough token estimate: 1 token ≈ 4 chars
     const preview = mem.content.slice(0, 200);
     const entryTokens = Math.ceil((mem.id.length + mem.type.length + preview.length) / 4);
 
@@ -247,7 +169,7 @@ export async function getMemorySummaries(
       id: mem.id,
       type: mem.type,
       preview: preview + (mem.content.length > 200 ? "..." : ""),
-      score: 0, // RRF scores are relative, not absolute
+      score: 0,
     });
 
     tokensUsed += entryTokens;

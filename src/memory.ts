@@ -1,14 +1,14 @@
 import { getMemorySummaries, storeMemory, completeGoal, type MemorySummary } from "./db/memory.ts";
-import { config } from "./config.ts";
 
 /**
  * Build memory context for the system prompt.
  * Progressive disclosure: inject summaries, agent hydrates via MCP.
  */
 export async function buildMemoryContext(userMessage: string): Promise<string> {
+
   let summaries: MemorySummary[];
   try {
-    summaries = await getMemorySummaries(userMessage, config.PRELOAD_TOKEN_BUDGET);
+    summaries = await getMemorySummaries(userMessage);
   } catch (err: any) {
     console.error("Memory retrieval failed:", err.message);
     return "";

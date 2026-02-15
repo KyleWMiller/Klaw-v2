@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod/v4";
+import { appendFileSync } from "fs";
 import {
   storeMemory,
   recallMemory,
@@ -9,6 +10,12 @@ import {
   completeGoal,
   type MemoryType,
 } from "../db/memory.ts";
+
+const MCP_LOG = process.env.KLAW_MCP_LOG ?? "/tmp/klaw-mcp.log";
+
+function log(msg: string) {
+  appendFileSync(MCP_LOG, `[mcp] ${msg}\n`);
+}
 
 const server = new McpServer({
   name: "klaw",
@@ -78,6 +85,7 @@ server.registerTool(
   },
   async ({ type, content, metadata }) => {
     try {
+      log(`store_memory: type=${type} content="${content.slice(0, 80)}${content.length > 80 ? "..." : ""}"`);;
       const result = await storeMemory(type as MemoryType, content, metadata ?? {});
       const action = result.deduplicated ? "Updated existing" : "Created new";
       return {
@@ -114,11 +122,13 @@ server.registerTool(
   },
   async ({ query, ids, type, limit }) => {
     try {
+      log(`recall_memory: query="${query ?? ""}" type=${type ?? "all"} ids=${ids?.join(",") ?? "none"}`);
       const memories = await recallMemory(query ?? "", {
         ids,
         type: type as MemoryType | undefined,
         limit,
       });
+      log(`recall_memory: ${memories.length} results`);
 
       if (memories.length === 0) {
         return { content: [{ type: "text" as const, text: "No memories found." }] };
@@ -154,6 +164,7 @@ server.registerTool(
   },
   async ({ id, replaced_by }) => {
     try {
+      log(`forget_memory: id=${id} replaced_by=${replaced_by ?? "none"}`);
       await forgetMemory(id, replaced_by);
       return { content: [{ type: "text" as const, text: `Memory ${id} superseded.` }] };
     } catch (e: any) {
@@ -175,6 +186,7 @@ server.registerTool(
   },
   async () => {
     try {
+      log("list_goals");
       const goals = await listGoals();
 
       if (goals.length === 0) {
@@ -208,6 +220,7 @@ server.registerTool(
   },
   async ({ id }) => {
     try {
+      log(`complete_goal: id=${id}`);
       await completeGoal(id);
       return { content: [{ type: "text" as const, text: `Goal ${id} completed.` }] };
     } catch (e: any) {

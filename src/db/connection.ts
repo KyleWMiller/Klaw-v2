@@ -1,6 +1,9 @@
 import oracledb from "oracledb";
 import { config } from "../config.ts";
 
+// Fetch CLOBs as strings instead of Lob objects
+oracledb.fetchAsString = [oracledb.CLOB];
+
 let pool: oracledb.Pool | null = null;
 
 export async function getPool(): Promise<oracledb.Pool> {

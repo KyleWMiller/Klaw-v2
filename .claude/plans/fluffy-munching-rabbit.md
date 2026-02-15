@@ -45,7 +45,7 @@ The `--output-format json` response includes usage metadata (input/output tokens
 | Telegram | grammY |
 | Database | Oracle 26ai Free (oracledb Thin mode) |
 | Voice | whisper.cpp (local) |
-| Embeddings | Oracle DBMS_VECTOR or OpenAI (pluggable) |
+| Embeddings | Shelved — see research note below |
 
 ## Project Structure
 
@@ -185,27 +185,23 @@ Based on research/memory-taxonomy.md, adapted for Oracle 26ai. Core features now
 
 Goals are semantic memories with a `deadline` in metadata. Intent tags (`[REMEMBER:]`, `[GOAL:]`, `[DONE:]`) map to these types post-processing.
 
-### Hybrid search (vector + keyword + RRF)
+### Search (keyword-only, vector deferred)
 
-Every `recall_memory` runs two searches in parallel:
-1. **Vector similarity** — `VECTOR_DISTANCE(embedding, query_vec, COSINE)` via Oracle AI Vector Search
-2. **Keyword/BM25** — `CONTAINS(content, query)` via Oracle Text index
+`recall_memory` uses Oracle Text keyword search (`CONTAINS()` / `SCORE()`):
+1. **Keyword search** — `CONTAINS(content, query, 1) > 0`, ordered by `SCORE(1) DESC`
+2. **Fallback** — if query is empty or Oracle Text fails, returns most recent memories by `updated_at`
 
-Results merged with **Reciprocal Rank Fusion**: `score(d) = sum(1/(60 + rank))`. Filters: exclude superseded, optional type filter. Return top N.
+Filters: exclude superseded (`superseded_by IS NULL`), optional type filter. Return top N.
+
+**Deferred until embeddings available:** vector similarity search, hybrid RRF merge, deduplication gate.
 
 ### Progressive disclosure
 
 Before each `claude -p` invocation:
-1. Embed the user's message
-2. Run hybrid search, retrieve top memories as **summaries only** (id, type, one-line preview, score)
-3. Inject summaries into the system prompt (within `preloadTokenBudget`)
+1. Run keyword search against user's message
+2. Retrieve top memories as **summaries only** (id, type, one-line preview)
+3. Inject summaries into the system prompt (within `preloadTokenBudget: 2000`)
 4. Agent calls `recall_memory(ids: [...])` to hydrate full content for specific memories it needs
-
-Config: `preloadTokenBudget: 2000` (summaries), `recallTokenBudget: 4000` (hydration per recall).
-
-### Deduplication gate
-
-Before storing, check if an existing memory of the same type has cosine similarity > 0.92. If so, update `updated_at` and boost `access_count` instead of creating a duplicate.
 
 ### Dual write strategy
 
@@ -257,17 +253,17 @@ Model ID passed directly via `--model claude-{tier}-*`.
 - Token logging (hook or streamed usage)
 - Model degradation pipeline
 
-### Phase 4: Memory
-- Embedding generation (pluggable: Oracle DBMS_VECTOR or OpenAI)
-- Conversation storage + vector search
+### Phase 4: Memory ✅ (keyword-only, embeddings shelved)
+- ~~Embedding generation~~ — shelved (see research note)
+- Conversation storage (without embeddings)
 - Memory CRUD with 4-type taxonomy (episodic/semantic/procedural/entity)
-- Oracle Text index for keyword search
-- Hybrid search: vector + keyword + RRF merge
-- Deduplication gate (cosine > 0.92 → update instead of insert)
-- Progressive disclosure: pre-load summaries into system prompt, hydrate on demand
+- Oracle Text index for keyword search (`CONTAINS()` / `SCORE()`)
+- Keyword search with recency fallback (hybrid search deferred until embeddings available)
+- ~~Deduplication gate~~ — deferred until embeddings available
+- Progressive disclosure: pre-load summaries into system prompt, hydrate on demand via MCP
 - MCP tools: store_memory, recall_memory, forget_memory, list_goals, complete_goal
 - Intent tag parsing ([REMEMBER:] → semantic, [GOAL:] → semantic+deadline, [DONE:] → complete)
-- Token-budgeted context enrichment (preloadTokenBudget / recallTokenBudget)
+- Token-budgeted context enrichment (preloadTokenBudget)
 
 ### Phase 5: Scheduler + Tasks
 - Task CRUD
@@ -349,5 +345,16 @@ Everything else is built from scratch: `src/`, `package.json`, `tsconfig.json`, 
 
 ## Open Questions
 
-- DBMS_VECTOR local embedding: need to verify if Oracle 26ai Free includes ONNX model import for local embeddings, or if external API (OpenAI) is needed
-- `--output-format json`: need to verify exact fields in response (does `usage` include input/output token counts?)
+- `--output-format json`: verified — returns `{ result, session_id, is_error, total_cost_usd, usage: { input_tokens, output_tokens } }`
+
+## Research Note: Embeddings (Shelved)
+
+Embeddings are shelved for now. Here's what was discovered:
+
+- **Oracle DBMS_VECTOR** can run in-database embeddings via `VECTOR_EMBEDDING(model_name USING content AS data)` — no external API needed
+- **But** it requires an "augmented" ONNX model loaded via `DBMS_VECTOR.LOAD_ONNX_MODEL`
+- Oracle's pre-built augmented model download URL (Object Storage) returns 404 — appears dead as of Feb 2026
+- Converting a raw HuggingFace model (e.g. all-MiniLM-L12-v2) to Oracle's augmented format requires **OML4Py** (Oracle Machine Learning for Python), which needs Python 3.12 and a complex setup
+- **OpenAI embeddings** work but add an external dependency and cost
+- **Decision:** Shelve embeddings entirely. Memory system uses Oracle Text keyword search (`CONTAINS()` / `SCORE()`) for now. When embeddings become easier to set up (Oracle fixes download links, or a simpler conversion path exists), add vector search + RRF hybrid + dedup gate.
+- **Schema ready:** The `embedding VECTOR(1536, FLOAT32)` columns and vector indexes exist in the schema — just unused until embeddings are wired up

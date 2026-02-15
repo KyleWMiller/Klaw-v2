@@ -14,13 +14,13 @@ export async function logTokenUsage(record: TokenRecord): Promise<void> {
   try {
     await conn.execute(
       `INSERT INTO token_usage (model, input_tokens, output_tokens, session_id, source)
-       VALUES (:model, :input, :output, :session, :source)`,
+       VALUES (:mdl, :inp, :outp, :sess, :src)`,
       {
-        model: record.model,
-        input: record.inputTokens,
-        output: record.outputTokens,
-        session: record.sessionId ?? null,
-        source: record.source ?? "chat",
+        mdl: record.model,
+        inp: record.inputTokens,
+        outp: record.outputTokens,
+        sess: record.sessionId ?? null,
+        src: record.source ?? "chat",
       },
       { autoCommit: true }
     );
@@ -44,7 +44,7 @@ export async function getUsageInWindow(hours: number): Promise<WindowUsage> {
     const result = await conn.execute<[number, number]>(
       `SELECT NVL(SUM(input_tokens), 0), NVL(SUM(output_tokens), 0)
        FROM token_usage
-       WHERE created_at > SYSTIMESTAMP - INTERVAL :h HOUR`,
+       WHERE created_at > SYSTIMESTAMP - :h / 24`,
       { h: hours },
       { outFormat: oracledb.OUT_FORMAT_ARRAY }
     );
