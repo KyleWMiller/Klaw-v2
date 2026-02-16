@@ -7,6 +7,7 @@ Personal AI assistant — Telegram bot backed by Claude Code CLI, Oracle 26ai, a
 - `bun run start` — run the bot
 - `bun run dev` — run with --watch
 - `bun run db:schema` — bootstrap Oracle schema (needs ORACLE_SYSTEM_PASSWORD)
+- `bun run setup:voice` — install whisper.cpp (STT) + Piper TTS
 - `bun test` — run tests
 
 ## Stack
@@ -15,7 +16,15 @@ Personal AI assistant — Telegram bot backed by Claude Code CLI, Oracle 26ai, a
 - **Telegram:** grammY
 - **Database:** Oracle 26ai Free (Docker, oracledb Thin mode)
 - **Agent:** Claude Code CLI (`claude -p`)
+- **Voice:** whisper.cpp (STT) + Piper TTS (local)
 - **Config:** Zod validation in src/config.ts
+
+## Bot Commands
+
+- `/start` — confirm bot is online
+- `/new` — clear Claude session
+- `/briefing [HH:MM|off]` — schedule/cancel daily morning briefing
+- `/checkin [Nh|off]` — schedule/cancel periodic smart check-in
 
 ## Conventions
 

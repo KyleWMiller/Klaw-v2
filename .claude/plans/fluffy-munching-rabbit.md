@@ -272,11 +272,16 @@ Model ID passed directly via `--model claude-{tier}-*`.
 - Task run logging (task_run_logs table — success/error status, result, tokens_used)
 - agent.ts: updateSession option to prevent task runs from corrupting chat session
 
-### Phase 6: Voice + Proactive
-- whisper.cpp integration (spawn binary, ffmpeg OGG→WAV conversion)
-- Voice handler in Telegram
-- Smart check-in pattern (Claude decides whether to reach out)
-- Morning briefing template
+### Phase 6: Voice + Proactive ✅
+- whisper.cpp STT (src/voice.ts — ffmpeg OGG→WAV, whisper-cli transcription)
+- Piper TTS (src/voice.ts — piper WAV synthesis, ffmpeg WAV→OGG)
+- Modality matching: voice in → voice out, text fallback on TTS failure
+- Voice handler in Telegram (src/telegram.ts — download, transcribe, process, synthesize, send)
+- Automated setup script (scripts/setup-voice.sh — whisper.cpp build + Piper download, idempotent)
+- /briefing command (cron task, daily morning briefing with goals/deadlines)
+- /checkin command (interval task, smart check-in — Claude decides whether to reach out)
+- Task upsert helpers (src/db/tasks.ts — upsertTaskByName, cancelTaskByName)
+- Voice customization docs (docs/voice.md — voice selection, multi-speaker, preview)
 
 ## New Repo Setup
 

@@ -173,6 +173,86 @@ export async function logTaskRun(
   }
 }
 
+/**
+ * Find or create a task by name. If an active/paused task with the same name
+ * exists, update it. Otherwise create a new one.
+ */
+export async function upsertTaskByName(
+  name: string,
+  type: TaskType,
+  schedule: string | null,
+  prompt: string,
+  nextRun: Date | null
+): Promise<{ id: string; created: boolean }> {
+  const conn = await getConnection();
+  try {
+    // Look for existing active/paused task with this name
+    const existing = await conn.execute<Record<string, any>>(
+      `SELECT id FROM tasks
+       WHERE name = :name AND status IN ('active', 'paused')
+       FETCH FIRST 1 ROW ONLY`,
+      { name },
+      { outFormat: oracledb.OUT_FORMAT_OBJECT }
+    );
+
+    if (existing.rows && existing.rows.length > 0) {
+      const id = Buffer.from(existing.rows[0].ID).toString("hex").toUpperCase();
+      await conn.execute(
+        `UPDATE tasks SET type = :typ, schedule = :schedule, prompt = :prompt,
+                next_run = :next_run, status = 'active'
+         WHERE id = :id`,
+        {
+          typ: type,
+          schedule,
+          prompt,
+          next_run: nextRun,
+          id: Buffer.from(id, "hex"),
+        },
+        { autoCommit: true }
+      );
+      return { id, created: false };
+    }
+
+    // Create new
+    const result = await conn.execute<any>(
+      `INSERT INTO tasks (name, type, schedule, prompt, next_run)
+       VALUES (:name, :typ, :schedule, :prompt, :next_run)
+       RETURNING id INTO :id`,
+      {
+        name,
+        typ: type,
+        schedule,
+        prompt,
+        next_run: nextRun,
+        id: { dir: oracledb.BIND_OUT, type: oracledb.BUFFER },
+      },
+      { autoCommit: true }
+    );
+    const id = Buffer.from(result.outBinds.id[0]).toString("hex").toUpperCase();
+    return { id, created: true };
+  } finally {
+    await conn.close();
+  }
+}
+
+/**
+ * Cancel all active/paused tasks with the given name.
+ */
+export async function cancelTaskByName(name: string): Promise<number> {
+  const conn = await getConnection();
+  try {
+    const result = await conn.execute(
+      `UPDATE tasks SET status = 'cancelled'
+       WHERE name = :name AND status IN ('active', 'paused')`,
+      { name },
+      { autoCommit: true }
+    );
+    return result.rowsAffected ?? 0;
+  } finally {
+    await conn.close();
+  }
+}
+
 function rowToTask(row: any): TaskRecord {
   return {
     id: Buffer.from(row.ID).toString("hex").toUpperCase(),

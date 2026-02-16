@@ -13,6 +13,19 @@ const envSchema = z.object({
 
   // Memory
   PRELOAD_TOKEN_BUDGET: z.coerce.number().default(2000),
+
+  // Voice
+  WHISPER_CLI_PATH: z.string().default("whisper-cli"),
+  WHISPER_MODEL_PATH: z.string().default(
+    `${process.env.HOME}/.klaw2/models/ggml-small.en.bin`
+  ),
+  PIPER_CLI_PATH: z.string().default(
+    `${process.env.HOME}/.klaw2/piper/piper`
+  ),
+  PIPER_VOICE_PATH: z.string().default(
+    `${process.env.HOME}/.klaw2/models/en_US-lessac-medium.onnx`
+  ),
+  PIPER_SPEAKER: z.coerce.number().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

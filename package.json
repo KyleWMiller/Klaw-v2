@@ -6,7 +6,8 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch src/index.ts",
-    "db:schema": "bun run src/db/schema.ts"
+    "db:schema": "bun run src/db/schema.ts",
+    "setup:voice": "bash scripts/setup-voice.sh"
   },
   "devDependencies": {
     "@types/bun": "latest",
