@@ -60,6 +60,13 @@ export async function send(
     args.push("--mcp-config", opts.mcpConfig);
   }
 
+  // Extend sandbox to additional directories from config
+  if (config.CLAUDE_EXTRA_DIRS) {
+    for (const dir of config.CLAUDE_EXTRA_DIRS.split(",").map((d) => d.trim()).filter(Boolean)) {
+      args.push("--add-dir", dir);
+    }
+  }
+
   // Resume existing session if available and not explicitly disabled
   if (opts.resume !== false && currentSessionId) {
     args.push("--resume", currentSessionId);

@@ -26,6 +26,12 @@ const envSchema = z.object({
     `${process.env.HOME}/.klaw2/models/en_US-lessac-medium.onnx`
   ),
   PIPER_SPEAKER: z.coerce.number().optional(),
+
+  // Extra Claude Code tools (comma-separated, e.g. "Bash,Read,Write,Edit,Glob,Grep")
+  EXTRA_ALLOWED_TOOLS: z.string().default(""),
+
+  // Additional directories Claude Code can access (comma-separated absolute paths)
+  CLAUDE_EXTRA_DIRS: z.string().default(""),
 });
 
 const parsed = envSchema.safeParse(process.env);

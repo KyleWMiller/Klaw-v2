@@ -36,6 +36,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # Bun
 bun.lock
 
+# Claude Code local settings
+.claude/settings.local.json
+
 # Voice temp files
 *.ogg
 *.wav

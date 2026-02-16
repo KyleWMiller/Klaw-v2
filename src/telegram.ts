@@ -35,6 +35,11 @@ const MCP_TOOLS = [
   "mcp__klaw__save_file",
 ];
 
+// Extra tools loaded from env (e.g. file/shell tools for project work)
+const EXTRA_TOOLS = config.EXTRA_ALLOWED_TOOLS
+  ? config.EXTRA_ALLOWED_TOOLS.split(",").map((t) => t.trim()).filter(Boolean)
+  : [];
+
 async function sendChunked(chatId: number, text: string): Promise<void> {
   if (text.length <= MAX_MESSAGE_LENGTH) {
     await bot.api.sendMessage(chatId, text);
@@ -245,7 +250,7 @@ bot.on("message:text", async (ctx) => {
       model,
       mcpConfig: "klaw-mcp.json",
       systemPrompt: memoryContext || undefined,
-      allowedTools: MCP_TOOLS,
+      allowedTools: [...MCP_TOOLS, ...EXTRA_TOOLS],
     });
 
     await handleResponse(chatId, response, { userContent: text, tier });
@@ -290,7 +295,7 @@ bot.on("message:photo", async (ctx) => {
       model,
       mcpConfig: "klaw-mcp.json",
       systemPrompt: memoryContext || undefined,
-      allowedTools: ["Read", ...MCP_TOOLS],
+      allowedTools: ["Read", ...MCP_TOOLS, ...EXTRA_TOOLS],
     });
 
     await handleResponse(chatId, response, {
@@ -348,7 +353,7 @@ bot.on("message:document", async (ctx) => {
       model,
       mcpConfig: "klaw-mcp.json",
       systemPrompt: memoryContext || undefined,
-      allowedTools: ["Read", ...MCP_TOOLS],
+      allowedTools: ["Read", ...MCP_TOOLS, ...EXTRA_TOOLS],
     });
 
     await handleResponse(chatId, response, {
@@ -408,7 +413,7 @@ bot.on("message:voice", async (ctx) => {
       model,
       mcpConfig: "klaw-mcp.json",
       systemPrompt: memoryContext || undefined,
-      allowedTools: MCP_TOOLS,
+      allowedTools: [...MCP_TOOLS, ...EXTRA_TOOLS],
     });
 
     // Post-process (same as handleResponse but send as voice)
